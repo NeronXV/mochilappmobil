@@ -233,8 +233,10 @@ fun MochilappApp(currentLanguage: AppLanguage, onLanguageChange: (AppLanguage) -
                     onLodgingModuleClick = { backStack.add(Destination.LodgingModule) },
                     onRentalModuleClick = { backStack.add(Destination.PropertyRentalModule) },
                     onRestaurantModuleClick = { backStack.add(Destination.RestaurantModule) },
+                    onFoodStandModuleClick = { backStack.add(Destination.FoodStandModule) },
                     onTourAgencyModuleClick = { backStack.add(Destination.TourAgencyModule) },
                     onTransportModuleClick = { backStack.add(Destination.TransportModule) },
+                    onGenericModuleClick = { backStack.add(Destination.GenericServiceModule) },
                     onCommunityClick = { backStack.add(Destination.SocialFeed) }
                 )
             }
@@ -274,6 +276,28 @@ fun MochilappApp(currentLanguage: AppLanguage, onLanguageChange: (AppLanguage) -
                     factory = ViewModelFactory(repository = repository, userEmail = userEmail, userUid = userUid)
                 )
                 RestaurantModuleScreen(
+                    viewModel = companyViewModel,
+                    onBack = { backStack.removeAt(backStack.size - 1) },
+                    tipo = "RESTAURANT"
+                )
+            }
+            entry<Destination.FoodStandModule> {
+                val companyViewModel: CompanyViewModel = viewModel(
+                    key = "company_$userUid",
+                    factory = ViewModelFactory(repository = repository, userEmail = userEmail, userUid = userUid)
+                )
+                RestaurantModuleScreen(
+                    viewModel = companyViewModel,
+                    onBack = { backStack.removeAt(backStack.size - 1) },
+                    tipo = "FOOD_STAND"
+                )
+            }
+            entry<Destination.GenericServiceModule> {
+                val companyViewModel: CompanyViewModel = viewModel(
+                    key = "company_$userUid",
+                    factory = ViewModelFactory(repository = repository, userEmail = userEmail, userUid = userUid)
+                )
+                GenericServiceModuleScreen(
                     viewModel = companyViewModel,
                     onBack = { backStack.removeAt(backStack.size - 1) }
                 )

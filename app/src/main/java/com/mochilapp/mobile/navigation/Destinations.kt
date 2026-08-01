@@ -78,12 +78,21 @@ sealed interface Destination : NavKey {
     @Serializable
     data object PropertyRentalModule : Destination
 
+    // Restaurante y puesto de comida comparten pantalla pero son operaciones
+    // distintas (mesas vs comandas): cada uno entra con su propio filtro.
     @Serializable
     data object RestaurantModule : Destination
+
+    @Serializable
+    data object FoodStandModule : Destination
 
     @Serializable
     data object TourAgencyModule : Destination
 
     @Serializable
     data object TransportModule : Destination
+
+    // Panel genérico para servicios sin módulo especializado (categoría OTHER)
+    @Serializable
+    data object GenericServiceModule : Destination
 }

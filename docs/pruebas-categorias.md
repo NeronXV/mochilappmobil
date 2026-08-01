@@ -48,12 +48,13 @@ Marcar cada paso: ✅ funciona · 🟡 funciona pero se ve mal · ❌ roto.
 
 ## Transversales (probar en cualquier categoría)
 
-- [ ] Al crear servicio: la categoría arranca en HOTEL aunque el giro sea otro — confirmar qué tan fácil es publicarlo mal sin darse cuenta
-- [ ] Dropdowns muestran "PROPERTY_RENTAL" crudo en registro y alta — anotar dónde
+- [x] ~~Al crear servicio: la categoría arranca en HOTEL~~ · ~~Dropdowns con enum
+      crudo~~ — corregidos el 2026-08-01 (ver Hallazgos). Probar en su lugar: que
+      no deje publicar sin categoría y que las etiquetas se lean bien en ES/EN/FR
 - [ ] Filtros del home: cada chip trae solo su categoría
 - [ ] Mapa: cada macro-filtro (Lanchas, Hospedaje, Comida...) agrupa bien y los pines llevan el emoji correcto
 - [ ] Ocultar un servicio (isVisible off) → desaparece del marketplace pero ¿el módulo empresarial queda inutilizable? Documentar
-- [ ] OTHER: crear un servicio "Experiencia" y ver cómo se comporta sin módulo
+- [ ] OTHER: crear un servicio "Experiencia" y recorrer su panel "Mis Experiencias"
 
 ---
 
@@ -61,4 +62,46 @@ Marcar cada paso: ✅ funciona · 🟡 funciona pero se ve mal · ❌ roto.
 
 Anotar aquí lo que salga (fecha, categoría, qué pasó, captura si aplica):
 
+- **2026-08-01 — cupos fantasma eliminados (antes de la prueba de campo).** Los
+  módulos ya no inventan operación: Salidas ya no asume 09:00/13:00/17:00 con
+  aforo 12, Rutas ya no asume 4 corridas de 14 asientos, y Hospedaje ya no
+  asume 8 unidades ni dibuja la planta "Hab 101…". Cuando falta el dato, el
+  módulo muestra un aviso y ofrece capturarlo ahí mismo (horarios y aforo en
+  Salidas/Rutas; el inventario de habitaciones sigue en Editar servicio). Los
+  KPIs muestran "--" en vez de un número inventado y ya no se declara sobrecupo
+  sin aforo conocido. **Esto cambia lo que hay que probar en la Prioridad 2:**
+  el caso "crear tour SIN horarios" ahora debe mostrar el aviso, no salidas
+  fantasma.
+- **2026-08-01 — restaurante y puesto separados, y OTHER ya tiene panel.** El
+  panel gastronómico se partió en dos tarjetas: "Restaurante" (reservas de mesa)
+  y "Puesto de Comida" (comandas), cada una con su propio filtro, así que un
+  negocio ya no ve servicios del otro giro mezclados. Y la categoría
+  Experiencia (OTHER), que era la única sin módulo, estrena "Mis Experiencias":
+  reservas del día, personas e ingresos, sin inventar asientos ni habitaciones.
+  **Añadir a la Prioridad 4:** publicar una Experiencia y reservarla; y si un
+  negocio tiene restaurante Y puesto, verificar que cada tarjeta lista solo lo
+  suyo.
+- **2026-08-01 — modalidad privada en tours y transporte.** Los módulos de
+  Salidas y Rutas ya distinguen privado de colectivo, como lanchas: en privado
+  cada salida/corrida se muestra LIBRE o RESERVADA con el grupo, su número de
+  personas y el total, sin barra de aforo, sin manifiesto nominal y sin mapa de
+  asientos; los KPIs cambian de "clientes / por llenarse" a "reservadas /
+  libres". El tope de personas se llama "máximo por grupo" en privado y
+  "cupo por salida"/"asientos" en colectivo. **Añadir a la Prioridad 2:** crear
+  un tour privado y verificar que el módulo lo trata como unidad completa; lo
+  mismo con una ruta privada de transporte.
+- **2026-08-01 — categoría explícita y con nombre legible.** Los desplegables de
+  registro y de alta de servicio ya no muestran el enum crudo
+  (`PROPERTY_RENTAL` → "Renta vacacional") y ya no arrancan preseleccionados en
+  HOTEL: hay que elegir. Sin categoría no se puede publicar el servicio ni
+  terminar el registro de empresa. **Esto reemplaza dos pruebas transversales**
+  del checklist de abajo: la de "arranca en HOTEL" y la de "dropdowns muestran
+  PROPERTY_RENTAL crudo". Lo que sí hay que probar ahora es que el formulario
+  no deja continuar sin categoría y que las etiquetas se ven bien en los tres
+  idiomas.
+- **2026-08-01 — hold de 30 min aplicado en los 6 módulos.** Antes solo lo
+  respetaba la salida privada de lanchas, así que una reserva PENDING sin pagar
+  se veía apartada para siempre en el panel aunque el viajero ya pudiera
+  reservar ese lugar. Al probar, dejar un carrito sin pagar y verificar que a
+  los 30 min el lugar aparece libre también en el panel.
 - …

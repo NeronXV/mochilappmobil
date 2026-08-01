@@ -1280,8 +1280,10 @@ fun CompanyDashboard(
     onLodgingModuleClick: () -> Unit = {},
     onRentalModuleClick: () -> Unit = {},
     onRestaurantModuleClick: () -> Unit = {},
+    onFoodStandModuleClick: () -> Unit = {},
     onTourAgencyModuleClick: () -> Unit = {},
     onTransportModuleClick: () -> Unit = {},
+    onGenericModuleClick: () -> Unit = {},
     onCommunityClick: () -> Unit = {}
 ) {
     val services by viewModel.myServices.collectAsState()
@@ -1601,13 +1603,23 @@ fun CompanyDashboard(
                                 serviceTypes = setOf("PROPERTY_RENTAL"),
                                 onClick = onRentalModuleClick
                             ),
+                            // Restaurante y puesto van por separado: uno llena mesas
+                            // y el otro despacha comandas
                             CompanyModuleEntry(
-                                title = "Gestión Gastronómica",
+                                title = "Restaurante",
                                 subtitle = "Menú digital, estado del local y reservas de mesa",
                                 icon = Icons.Default.Restaurant,
                                 accent = Color(0xFFFBBF24),
-                                serviceTypes = setOf("RESTAURANT", "FOOD_STAND"),
+                                serviceTypes = setOf("RESTAURANT"),
                                 onClick = onRestaurantModuleClick
+                            ),
+                            CompanyModuleEntry(
+                                title = "Puesto de Comida",
+                                subtitle = "Menú, estado del puesto y comandas del día",
+                                icon = Icons.Default.Fastfood,
+                                accent = Color(0xFFF97316),
+                                serviceTypes = setOf("FOOD_STAND"),
+                                onClick = onFoodStandModuleClick
                             ),
                             CompanyModuleEntry(
                                 title = "Control de Salidas",
@@ -1624,6 +1636,15 @@ fun CompanyDashboard(
                                 accent = Color(0xFF60A5FA),
                                 serviceTypes = setOf("TRANSPORT"),
                                 onClick = onTransportModuleClick
+                            ),
+                            // OTHER ya no queda huérfano: panel genérico de reservas
+                            CompanyModuleEntry(
+                                title = "Mis Experiencias",
+                                subtitle = "Reservas del día y personas esperadas",
+                                icon = Icons.Default.AutoAwesome,
+                                accent = Color(0xFF38BDF8),
+                                serviceTypes = setOf("OTHER"),
+                                onClick = onGenericModuleClick
                             )
                         ).filter { entry ->
                             // Mostrar el módulo si hay servicios del giro O si la

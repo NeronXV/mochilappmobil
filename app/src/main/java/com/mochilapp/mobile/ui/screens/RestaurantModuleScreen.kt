@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import com.mochilapp.mobile.data.BookingFirestore
 import com.mochilapp.mobile.data.MenuItemFirestore
 import com.mochilapp.mobile.data.ServiceFirestore
+import com.mochilapp.mobile.data.holdsSeats
 import com.mochilapp.mobile.ui.viewmodels.CompanyViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -36,17 +37,28 @@ private val FoodAvailableBg = Color(0xFFD1FAE5) // emerald-100
 // Orden de categorías del MenuBoard web
 private val MenuCategories = listOf("Especial", "Entrada", "Platillo Fuerte", "Postre", "Bebida")
 
+/**
+ * Módulo gastronómico. Restaurante y puesto de comida comparten pantalla —el
+ * menú y el estado del local se operan igual— pero entran por separado y con su
+ * propio filtro: un restaurante toma reservas de mesa y un puesto despacha
+ * comandas, así que mezclarlos en una sola tarjeta obligaba al negocio a buscar
+ * su servicio entre los del otro giro.
+ *
+ * @param tipo categoría que opera esta instancia: "RESTAURANT" o "FOOD_STAND".
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RestaurantModuleScreen(
     viewModel: CompanyViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    tipo: String = "RESTAURANT"
 ) {
     val services by viewModel.myServices.collectAsState()
     val bookings by viewModel.myBookings.collectAsState()
 
-    val foodServices = remember(services) {
-        services.filter { (it.type == "RESTAURANT" || it.type == "FOOD_STAND") && it.isVisible }
+    val isFoodStand = tipo == "FOOD_STAND"
+    val foodServices = remember(services, tipo) {
+        services.filter { it.type == tipo && it.isVisible }
     }
 
     val sdf = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
@@ -60,11 +72,12 @@ fun RestaurantModuleScreen(
         }
     }
     val selectedService = foodServices.find { it.id == selectedServiceId }
-    val isFoodStand = selectedService?.type == "FOOD_STAND"
 
+    // holdsSeats: una mesa apartada sin pagar se libera a los 30 min, igual que
+    // en el flujo del viajero; antes seguía contando como reserva del día
     val activeBookings = remember(bookings, selectedServiceId, selectedDate) {
         bookings.filter {
-            it.serviceId == selectedServiceId && it.date == selectedDate && it.status != "CANCELLED"
+            it.serviceId == selectedServiceId && it.date == selectedDate && it.holdsSeats()
         }
     }
     val dailyRevenue = activeBookings.sumOf { it.totalPrice }
@@ -101,9 +114,14 @@ fun RestaurantModuleScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Gestión Gastronómica", fontWeight = FontWeight.Black, fontSize = 18.sp)
                         Text(
-                            "Menú digital, estado del local y libro de reservas",
+                            if (isFoodStand) "Puesto de Comida" else "Restaurante",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 18.sp
+                        )
+                        Text(
+                            if (isFoodStand) "Menú, estado del puesto y comandas del día"
+                            else "Menú digital, estado del local y libro de reservas",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         )
@@ -123,12 +141,22 @@ fun RestaurantModuleScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.Restaurant, contentDescription = null, modifier = Modifier.size(64.dp), tint = FoodAccent)
+                    Icon(
+                        if (isFoodStand) Icons.Default.Fastfood else Icons.Default.Restaurant,
+                        contentDescription = null,
+                        modifier = Modifier.size(64.dp),
+                        tint = FoodAccent
+                    )
                     Spacer(Modifier.height(16.dp))
-                    Text("Sin servicios gastronómicos", fontWeight = FontWeight.Black, fontSize = 16.sp)
+                    Text(
+                        if (isFoodStand) "Sin puestos registrados" else "Sin restaurantes registrados",
+                        fontWeight = FontWeight.Black,
+                        fontSize = 16.sp
+                    )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Este módulo requiere al menos un servicio registrado con la categoría Restaurante o Puesto de comida.",
+                        "Este módulo requiere al menos un servicio registrado con la categoría " +
+                            if (isFoodStand) "Puesto de comida." else "Restaurante.",
                         fontSize = 12.sp,
                         color = Color.Gray,
                         textAlign = TextAlign.Center
