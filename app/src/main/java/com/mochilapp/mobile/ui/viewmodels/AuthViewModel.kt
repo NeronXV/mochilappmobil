@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.functions.FirebaseFunctionsException
 import com.mochilapp.mobile.data.UserFirestore
 import com.mochilapp.mobile.repository.FirebaseRepository
 import com.mochilapp.mobile.utils.Telemetry
@@ -232,6 +233,32 @@ class AuthViewModel(private val repository: FirebaseRepository) : ViewModel() {
         _userProfile.value = null
         Telemetry.clearUser()
         onComplete()
+    }
+
+    // Borrado de cuenta a petición del titular. Lo ejecuta una Cloud Function
+    // (borra perfil, contenido y credencial); aquí solo se limpia la sesión
+    // local cuando el servidor confirma. El servidor puede negarse con un
+    // motivo accionable —reservas pagadas vigentes— que se muestra tal cual.
+    fun deleteAccount(onSuccess: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            _isLoading.value = true
+            try {
+                repository.deleteMyAccount()
+                profileJob?.cancel()
+                profileJob = null
+                auth.signOut()
+                _userProfile.value = null
+                Telemetry.clearUser()
+                onSuccess()
+            } catch (e: Exception) {
+                onError(
+                    (e as? FirebaseFunctionsException)?.message
+                        ?: "No se pudo borrar la cuenta. Intenta de nuevo."
+                )
+            } finally {
+                _isLoading.value = false
+            }
+        }
     }
 
     fun resetPassword(email: String, onSuccess: () -> Unit, onError: (String) -> Unit) {

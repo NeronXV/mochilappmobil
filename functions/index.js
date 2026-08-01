@@ -418,6 +418,167 @@ exports.askMochi = functions
       }
     });
 
+// Marcador con el que se sustituye al viajero en las reservas que se
+// conservan como comprobante del negocio tras borrar su cuenta.
+const CUENTA_ELIMINADA_EMAIL = "cuenta-eliminada@mochilapp.app";
+const CUENTA_ELIMINADA_NOMBRE = "Viajero eliminado";
+
+// Estados que representan un compromiso ya pagado con la otra parte. Las
+// PENDING no bloquean: son carritos sin cobrar y el borrado las cancela.
+const ESTADOS_ACTIVOS = ["PAID", "CHECKED_IN"];
+
+/**
+ * Fecha de hoy en Mazatlán como "YYYY-MM-DD", que es el formato con el que
+ * se guarda `bookings.date` y el que permite compararlo como texto.
+ * @return {string} fecha local en formato ISO corto
+ */
+function hoyLocal() {
+  return new Date().toLocaleDateString("en-CA", {
+    timeZone: "America/Mazatlan",
+  });
+}
+
+/**
+ * Aplica una operación por lotes respetando el límite de 500 escrituras.
+ * @param {FirebaseFirestore.Firestore} db instancia de Firestore
+ * @param {Array<FirebaseFirestore.QueryDocumentSnapshot>} docs documentos
+ * @param {function} aplicar recibe (batch, doc) y encola la escritura
+ * @return {Promise<void>}
+ */
+async function enLotes(db, docs, aplicar) {
+  for (let i = 0; i < docs.length; i += 400) {
+    const batch = db.batch();
+    docs.slice(i, i + 400).forEach((doc) => aplicar(batch, doc));
+    await batch.commit();
+  }
+}
+
+/**
+ * Borrado de cuenta a petición del titular (requisito de Google Play).
+ *
+ * Se niega mientras haya compromisos vivos —reservas del viajero o reservas
+ * de clientes contra los servicios de la empresa— para no dejar a la otra
+ * parte con una reserva huérfana; el usuario debe cancelarlas primero.
+ *
+ * Qué pasa con los datos: el perfil, los archivos subidos y (en empresas) los
+ * servicios, promos, avisos e historias se borran. Las reservas pasadas se
+ * conservan anonimizadas porque son el comprobante contable del negocio.
+ */
+exports.deleteMyAccount = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError(
+        "unauthenticated",
+        "Debes iniciar sesión para borrar tu cuenta."
+    );
+  }
+
+  const uid = context.auth.uid;
+  const email = String(context.auth.token.email || "").toLowerCase();
+  if (!email) {
+    throw new functions.https.HttpsError(
+        "failed-precondition",
+        "Tu cuenta no tiene correo asociado. Escríbenos para borrarla."
+    );
+  }
+
+  const db = admin.firestore();
+  const hoy = hoyLocal();
+
+  // 1. Compromisos vivos: reservas de hoy en adelante sin cancelar.
+  //    Se consulta solo por correo (una igualdad, sin índice compuesto) y el
+  //    estado se filtra aquí: son pocas reservas por usuario.
+  const [comoViajero, comoEmpresa] = await Promise.all([
+    db.collection("bookings").where("travelerEmail", "==", email).get(),
+    db.collection("bookings").where("ownerEmail", "==", email).get(),
+  ]);
+
+  const vigentes = (snap) =>
+    snap.docs.filter((doc) => {
+      const reserva = doc.data();
+      return ESTADOS_ACTIVOS.includes(reserva.status) &&
+          String(reserva.date || "") >= hoy;
+    });
+
+  if (vigentes(comoViajero).length > 0) {
+    throw new functions.https.HttpsError(
+        "failed-precondition",
+        "Tienes reservas activas. Cancélalas desde 'Mis Reservas' y vuelve " +
+        "a intentarlo."
+    );
+  }
+  if (vigentes(comoEmpresa).length > 0) {
+    throw new functions.https.HttpsError(
+        "failed-precondition",
+        "Tienes clientes con reservas activas. Atiéndelas o cancélalas antes " +
+        "de borrar tu cuenta."
+    );
+  }
+
+  // 2. Carritos sin pagar: se cancelan para liberar el cupo que retienen
+  const pendientes = comoViajero.docs.filter(
+      (doc) => doc.data().status === "PENDING"
+  );
+  await enLotes(db, pendientes, (batch, doc) => batch.update(doc.ref, {
+    status: "CANCELLED",
+    cancelReason: "ACCOUNT_DELETED",
+  }));
+
+  // 3. Contenido propio de empresa: sale del marketplace con la cuenta
+  const colecciones = ["services", "promos", "notices", "stories"];
+  for (const nombre of colecciones) {
+    const snap = await db.collection(nombre)
+        .where("ownerEmail", "==", email)
+        .get();
+    await enLotes(db, snap.docs, (batch, doc) => batch.delete(doc.ref));
+  }
+
+  // 4. Contenido social del viajero
+  const posts = await db.collection("posts")
+      .where("authorEmail", "==", email)
+      .get();
+  await enLotes(db, posts.docs, (batch, doc) => batch.delete(doc.ref));
+
+  // Las reseñas se anonimizan en vez de borrarse: el promedio del servicio
+  // ya está consolidado y borrarlas falsearía la reputación del negocio.
+  const reviews = await db.collection("reviews")
+      .where("authorEmail", "==", email)
+      .get();
+  await enLotes(db, reviews.docs, (batch, doc) => batch.update(doc.ref, {
+    authorEmail: CUENTA_ELIMINADA_EMAIL,
+    authorName: CUENTA_ELIMINADA_NOMBRE,
+  }));
+
+  // 5. Reservas pasadas: se conservan sin datos personales
+  await enLotes(db, comoViajero.docs, (batch, doc) => batch.update(doc.ref, {
+    travelerEmail: CUENTA_ELIMINADA_EMAIL,
+    travelerName: CUENTA_ELIMINADA_NOMBRE,
+    deliveryAddress: "",
+  }));
+
+  // 6. Archivos subidos (avatar, fotos de servicios, posts e historias).
+  //    Un fallo aquí no aborta el borrado: los datos ya se fueron y dejar la
+  //    cuenta a medias sería peor que un archivo huérfano (queda en el log).
+  try {
+    const bucket = admin.storage().bucket();
+    await Promise.all(
+        ["profiles", "services", "posts", "stories"].map((carpeta) =>
+          bucket.deleteFiles({prefix: `${carpeta}/${uid}/`})
+        )
+    );
+  } catch (error) {
+    console.error(`Archivos de ${uid} no borrados:`, error.message);
+  }
+
+  // 7. Perfil y credencial, en ese orden: si el borrado de Auth fallara, el
+  //    usuario queda sin perfil y puede reintentar; al revés quedaría un doc
+  //    huérfano sin dueño que pudiera pedir su borrado.
+  await db.collection("users").doc(uid).delete();
+  await admin.auth().deleteUser(uid);
+
+  console.log(`Cuenta eliminada a petición del titular: ${uid}`);
+  return {deleted: true};
+});
+
 /**
  * Firestore trigger: notify the service owner (business) when a booking is
  * PAID. Creating a booking alone (status PENDING, before Stripe) no longer

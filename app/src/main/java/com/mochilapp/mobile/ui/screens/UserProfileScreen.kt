@@ -277,6 +277,13 @@ fun UserProfileScreen(
                     ) {
                         Text("Editar Perfil", fontWeight = FontWeight.Bold)
                     }
+                    // Al borrarse la cuenta la sesión ya quedó cerrada: se
+                    // reutiliza la salida del logout para volver al login
+                    DeleteAccountSection(
+                        authViewModel = authViewModel,
+                        onAccountDeleted = onLogout,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(32.dp))

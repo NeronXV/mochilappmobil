@@ -1,5 +1,8 @@
 <resources>
     <string name="app_name">mochilapp</string>
-    <!-- Reemplazar con el Web Client ID de la consola de Firebase si no se genera automáticamente -->
-    <string name="default_web_client_id">YOUR_WEB_CLIENT_ID_HERE</string>
+    <!-- default_web_client_id NO se declara aquí: lo genera el plugin de
+         google-services a partir del oauth_client del google-services.json.
+         Declararlo a mano chocaría con el generado (recurso duplicado) y el
+         valor de relleno hacía fallar Google Sign-In con DEVELOPER_ERROR.
+         LoginScreen lo resuelve por nombre y esconde el botón si no existe. -->
 </resources>

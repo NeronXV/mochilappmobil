@@ -57,14 +57,30 @@ fun LoginScreen(
     var infoMessage by remember { mutableStateOf<String?>(null) }
     val isLoading by authViewModel.isLoading.collectAsState()
 
-    // Google Sign-In Setup
-    val gso = remember {
-        GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-            .requestIdToken(context.getString(R.string.default_web_client_id))
-            .requestEmail()
-            .build()
+    // Google Sign-In solo si hay cliente OAuth configurado. El plugin de
+    // google-services genera default_web_client_id a partir del
+    // google-services.json; mientras ese archivo no traiga oauth_client, el
+    // recurso no existe y el botón fallaría con DEVELOPER_ERROR. Se resuelve
+    // por nombre (no por R.string) para que el botón aparezca solo en cuanto
+    // se configure en Firebase, sin tocar código.
+    val webClientId = remember {
+        val resId = context.resources.getIdentifier(
+            "default_web_client_id", "string", context.packageName
+        )
+        if (resId == 0) null
+        else context.getString(resId).takeIf { it.endsWith(".apps.googleusercontent.com") }
     }
-    val googleSignInClient = remember { GoogleSignIn.getClient(context, gso) }
+    val googleSignInClient = remember(webClientId) {
+        webClientId?.let { clientId ->
+            GoogleSignIn.getClient(
+                context,
+                GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                    .requestIdToken(clientId)
+                    .requestEmail()
+                    .build()
+            )
+        }
+    }
 
     val googleLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -296,31 +312,33 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
 
-            // Social Login Divider
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFFE9ECEF))
-                Text(
-                    text = " O continúa con ",
-                    color = Color.Gray,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
-                HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFFE9ECEF))
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Google Sign-In
-            OutlinedButton(
-                onClick = { googleLauncher.launch(googleSignInClient.signInIntent) },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.5.dp, Color(0xFFE9ECEF))
-            ) {
+            if (googleSignInClient != null) {
+                // Social Login Divider
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(painterResource(id = R.drawable.ic_google_logo), contentDescription = null, modifier = Modifier.size(20.dp), tint = Color.Unspecified)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("Continuar con Google", color = Color.Black, fontWeight = FontWeight.Bold)
+                    HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFFE9ECEF))
+                    Text(
+                        text = " O continúa con ",
+                        color = Color.Gray,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp)
+                    )
+                    HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFFE9ECEF))
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                // Google Sign-In
+                OutlinedButton(
+                    onClick = { googleLauncher.launch(googleSignInClient.signInIntent) },
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.5.dp, Color(0xFFE9ECEF))
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(id = R.drawable.ic_google_logo), contentDescription = null, modifier = Modifier.size(20.dp), tint = Color.Unspecified)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("Continuar con Google", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 

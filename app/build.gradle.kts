@@ -34,8 +34,30 @@ android {
         buildConfigField("String", "STRIPE_PUBLISHABLE_KEY", "\"$stripePublishableKey\"")
     }
 
+    // Firma de release reproducible desde línea de comandos (hasta ahora solo
+    // se firmaba con el asistente de Studio, que no sirve para generar el AAB
+    // en un script). Las credenciales viven en local.properties, fuera de git;
+    // si faltan, el build sigue funcionando y sale sin firmar como antes.
+    val keystoreFile = localProps.getProperty("RELEASE_KEYSTORE_FILE")
+        ?.let { rootProject.file(it) }
+        ?.takeIf { it.exists() }
+
+    signingConfigs {
+        if (keystoreFile != null) {
+            create("release") {
+                storeFile = keystoreFile
+                storePassword = localProps.getProperty("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = localProps.getProperty("RELEASE_KEY_ALIAS")
+                keyPassword = localProps.getProperty("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (keystoreFile != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             // R8: ofusca y reduce el APK. El plugin de Crashlytics sube el
             // mapping automáticamente para des-ofuscar los stack traces.
             isMinifyEnabled = true

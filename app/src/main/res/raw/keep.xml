@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  default_web_client_id lo genera el plugin de google-services y LoginScreen lo
+  busca por nombre (getIdentifier), no con R.string: sin esta regla el reductor
+  de recursos podría borrarlo por "no usado" y el botón de Google quedaría
+  invisible solo en release, que es el peor lugar para descubrirlo.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@string/default_web_client_id" />

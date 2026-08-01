@@ -659,6 +659,19 @@ class FirebaseRepository {
         }
     }
 
+    // --- Borrado de cuenta (requisito de Google Play) ---
+    // El servidor decide: rechaza si quedan reservas pagadas vigentes y limpia
+    // perfil, contenido y credencial. Se propaga la excepción para mostrar el
+    // motivo exacto ("tienes reservas activas...") en vez de un error genérico.
+    suspend fun deleteMyAccount() {
+        try {
+            functions.getHttpsCallable("deleteMyAccount").call().await()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error calling deleteMyAccount", e)
+            throw e
+        }
+    }
+
     // --- Storage ---
     private suspend fun uploadImage(uri: Uri, path: String): String {
         return try {

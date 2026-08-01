@@ -218,6 +218,12 @@ fun CompanyProfileTab(
             Text(t("company_web_panel"), fontSize = 12.sp, color = Color.Gray)
         }
 
+        // Borrar la cuenta cierra la sesión: se reutiliza la salida del logout
+        DeleteAccountSection(
+            authViewModel = authViewModel,
+            onAccountDeleted = onLogout
+        )
+
         Spacer(Modifier.height(80.dp))
     }
 
