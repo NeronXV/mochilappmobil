@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mochilapp.mobile.R
 import com.mochilapp.mobile.data.CompanyType
+import com.mochilapp.mobile.ui.theme.serviceTypeLabel
 import com.mochilapp.mobile.ui.theme.t
 import com.mochilapp.mobile.ui.viewmodels.AuthViewModel
 
@@ -51,7 +52,8 @@ fun RegistrationScreen(
     var showLocationPicker by remember { mutableStateOf(false) }
     var rfc by remember { mutableStateOf("") }
     var rnt by remember { mutableStateOf("") }
-    var companyType by remember { mutableStateOf(CompanyType.HOTEL) }
+    // NONE = sin elegir; el paso de especialización no deja continuar así
+    var companyType by remember { mutableStateOf(CompanyType.NONE) }
 
     var currentStep by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -276,13 +278,19 @@ fun RegistrationScreen(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Tipo: ${companyType.name}")
+                        // Etiqueta legible en vez del enum crudo ("FOOD_STAND"), y
+                        // sin giro preseleccionado: el giro decide qué módulos
+                        // aparecen en el panel, así que se elige a conciencia
+                        Text(
+                            if (companyType == CompanyType.NONE) "Elige tu giro"
+                            else "Giro: ${serviceTypeLabel(companyType.name)}"
+                        )
                         Icon(Icons.Default.ArrowDropDown, contentDescription = null)
                     }
                     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         CompanyType.entries.filter { it != CompanyType.NONE }.forEach { type ->
                             DropdownMenuItem(
-                                text = { Text(type.name) },
+                                text = { Text(serviceTypeLabel(type.name)) },
                                 onClick = {
                                     companyType = type
                                     expanded = false
@@ -290,6 +298,15 @@ fun RegistrationScreen(
                             )
                         }
                     }
+                }
+                if (companyType == CompanyType.NONE) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "Tu giro define qué herramientas ves en el panel. Podrás " +
+                            "publicar servicios de otras categorías después.",
+                        fontSize = 11.sp,
+                        color = Color.Gray
+                    )
                 }
                 
                 // Los datos operativos (check-in/out, punto de encuentro) se
@@ -347,6 +364,9 @@ fun RegistrationScreen(
                                 error = null
                                 currentStep++
                             }
+                        } else if (role == "COMPANY" && companyType == CompanyType.NONE) {
+                            // Sin giro elegido el panel no sabría qué módulos mostrar
+                            error = "Elige el giro de tu negocio"
                         } else {
                             // Final Registration
                             authViewModel.register(

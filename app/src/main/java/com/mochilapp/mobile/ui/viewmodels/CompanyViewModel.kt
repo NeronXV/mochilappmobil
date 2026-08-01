@@ -20,7 +20,10 @@ data class ServiceDraft(
     val description: String = "",
     val price: String = "",
     val location: String = "",
-    val type: CompanyType = CompanyType.HOTEL,
+    // NONE = sin elegir. Antes arrancaba en HOTEL y el formulario se veía
+    // igual de "listo" con la categoría equivocada, así que se publicaban
+    // servicios en la categoría que nadie escogió.
+    val type: CompanyType = CompanyType.NONE,
     val imageUri: Uri? = null,
     val capacity: String = "",
     // Modalidad de venta (spec privada/colectiva). En PRIVADA, `capacity` es
@@ -248,7 +251,9 @@ class CompanyViewModel(
             description = service.description,
             price = numToInput(service.price),
             location = service.location,
-            type = runCatching { CompanyType.valueOf(service.type) }.getOrDefault(CompanyType.HOTEL),
+            // Un tipo desconocido (doc legado o del panel web) cae en OTHER, no
+            // en HOTEL: editar un servicio no debe reclasificarlo como hospedaje
+            type = runCatching { CompanyType.valueOf(service.type) }.getOrDefault(CompanyType.OTHER),
             capacity = if (service.capacity > 0) service.capacity.toString() else "",
             modalidad = if (esPrivado) "PRIVADA" else "COLECTIVA",
             precioBase = if (esPrivado) numToInput((service.pricing["precioBase"] as? Number)?.toDouble() ?: 0.0) else "",

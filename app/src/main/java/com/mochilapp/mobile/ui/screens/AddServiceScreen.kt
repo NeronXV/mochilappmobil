@@ -38,6 +38,7 @@ import com.mochilapp.mobile.data.Pricing
 import com.mochilapp.mobile.data.RoomFirestore
 import com.mochilapp.mobile.data.ServiceFirestore
 import com.mochilapp.mobile.data.holdsSeats
+import com.mochilapp.mobile.ui.theme.serviceTypeLabel
 import com.mochilapp.mobile.ui.viewmodels.CompanyViewModel
 import kotlinx.coroutines.launch
 
@@ -230,10 +231,14 @@ fun AddServiceScreen(
                             var expanded by remember { mutableStateOf(false) }
                             Box(modifier = Modifier.weight(1.2f)) {
                                 OutlinedTextField(
-                                    value = draft.type.name,
+                                    // Etiqueta legible: antes se mostraba el enum crudo
+                                    // ("PROPERTY_RENTAL"). NONE = todavía sin elegir.
+                                    value = if (draft.type == CompanyType.NONE) "" else serviceTypeLabel(draft.type.name),
                                     onValueChange = {},
                                     readOnly = true,
                                     label = { Text("Categoría") },
+                                    placeholder = { Text("Elige una") },
+                                    isError = draft.type == CompanyType.NONE,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth(),
                                     trailingIcon = {
@@ -245,7 +250,7 @@ fun AddServiceScreen(
                                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                                     CompanyType.entries.filter { it != CompanyType.NONE }.forEach { t ->
                                         DropdownMenuItem(
-                                            text = { Text(t.name) },
+                                            text = { Text(serviceTypeLabel(t.name)) },
                                             onClick = {
                                                 viewModel.updateServiceDraft(draft.copy(type = t))
                                                 expanded = false
@@ -254,6 +259,17 @@ fun AddServiceScreen(
                                     }
                                 }
                             }
+                        }
+
+                        // A ancho completo bajo la fila: dentro del campo se
+                        // partiría en cuatro renglones
+                        if (draft.type == CompanyType.NONE) {
+                            Text(
+                                "Elige la categoría para continuar: define cómo se reserva " +
+                                    "el servicio y qué módulo lo opera en tu panel.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFB9770E)
+                            )
                         }
 
                         if (esPrivada) {
@@ -594,6 +610,11 @@ fun AddServiceScreen(
 
                         // Validación local; las reglas de Firestore la repiten server-side
                         val validationError = when {
+                            // Sin categoría no hay flujo de reserva ni módulo que lo
+                            // opere; antes venía preseleccionado HOTEL y se publicaban
+                            // servicios en la categoría equivocada sin querer
+                            draft.type == CompanyType.NONE ->
+                                "Elige la categoría del servicio antes de publicarlo."
                             esPrivada && (precioBase <= 0 || personasIncluidas <= 0) ->
                                 "En modalidad privada, la tarifa base y las personas incluidas son obligatorias."
                             esPrivada && resolvedCapacity < personasIncluidas ->
