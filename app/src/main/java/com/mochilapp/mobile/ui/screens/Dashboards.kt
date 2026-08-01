@@ -1207,11 +1207,19 @@ fun PremiumServiceCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // weight en el título: sin él, un nombre largo se comía todo
+                        // el ancho y el precio se partía en vertical, una cifra por
+                        // renglón ("$\n1\n,\n2\n0\n0"). El precio manda su ancho y el
+                        // nombre se recorta, nunca al revés.
                         Text(
                             service.name,
                             color = Color.White,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black)
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
+                        Spacer(Modifier.width(12.dp))
                         Surface(
                             color = MaterialTheme.colorScheme.primary,
                             shape = RoundedCornerShape(12.dp)
@@ -1222,7 +1230,9 @@ fun PremiumServiceCard(
                                 else formatMxn(service.price),
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                                 color = Color.White,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black)
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }

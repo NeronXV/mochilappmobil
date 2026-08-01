@@ -424,7 +424,10 @@ fun BookingFlowScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    // weight en el desglose: el texto largo del privado ("Servicio
+                    // completo (hasta N personas)") empujaba al botón hasta partirle
+                    // la palabra ("Con / tinu"). Ahora cede ancho el desglose.
+                    Column(modifier = Modifier.weight(1f)) {
                         if (discountAmount > 0) {
                             Text(
                                 text = formatMxn(originalTotal),
@@ -496,7 +499,7 @@ fun BookingFlowScreen(
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) {
-                        Text(t("payment_continue"), fontWeight = FontWeight.Bold)
+                        Text(t("payment_continue"), fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
             }

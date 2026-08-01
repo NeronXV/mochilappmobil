@@ -215,61 +215,62 @@ fun AddServiceScreen(
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            if (!esPrivada) {
-                                OutlinedTextField(
-                                    value = draft.price,
-                                    onValueChange = { viewModel.updateServiceDraft(draft.copy(price = it)) },
-                                    label = { Text(if (draft.type == CompanyType.FOOD_STAND) "Precio MXN" else "Precio por persona MXN") },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(12.dp),
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    leadingIcon = { Icon(Icons.Default.AttachMoney, contentDescription = null, tint = Color(0xFF2E7D32)) }
-                                )
-                            }
-
-                            var expanded by remember { mutableStateOf(false) }
-                            Box(modifier = Modifier.weight(1.2f)) {
-                                OutlinedTextField(
-                                    // Etiqueta legible: antes se mostraba el enum crudo
-                                    // ("PROPERTY_RENTAL"). NONE = todavía sin elegir.
-                                    value = if (draft.type == CompanyType.NONE) "" else serviceTypeLabel(draft.type.name),
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    label = { Text("Categoría") },
-                                    placeholder = { Text("Elige una") },
-                                    isError = draft.type == CompanyType.NONE,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                    trailingIcon = {
-                                        IconButton(onClick = { expanded = true }) {
-                                            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                                        }
-                                    }
-                                )
-                                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                    CompanyType.entries.filter { it != CompanyType.NONE }.forEach { t ->
-                                        DropdownMenuItem(
-                                            text = { Text(serviceTypeLabel(t.name)) },
-                                            onClick = {
-                                                viewModel.updateServiceDraft(draft.copy(type = t))
-                                                expanded = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
+                        // Precio y categoría van uno debajo del otro, no lado a lado:
+                        // compartiendo el ancho, la etiqueta "Precio por persona MXN"
+                        // se partía en cinco renglones y la categoría no alcanzaba a
+                        // mostrar nombres como "Renta vacacional".
+                        if (!esPrivada) {
+                            OutlinedTextField(
+                                value = draft.price,
+                                onValueChange = { viewModel.updateServiceDraft(draft.copy(price = it)) },
+                                label = { Text(if (draft.type == CompanyType.FOOD_STAND) "Precio MXN" else "Precio por persona MXN") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                leadingIcon = { Icon(Icons.Default.AttachMoney, contentDescription = null, tint = Color(0xFF2E7D32)) }
+                            )
                         }
 
-                        // A ancho completo bajo la fila: dentro del campo se
-                        // partiría en cuatro renglones
-                        if (draft.type == CompanyType.NONE) {
-                            Text(
-                                "Elige la categoría para continuar: define cómo se reserva " +
-                                    "el servicio y qué módulo lo opera en tu panel.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFB9770E)
+                        var expanded by remember { mutableStateOf(false) }
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                // Etiqueta legible: antes se mostraba el enum crudo
+                                // ("PROPERTY_RENTAL"). NONE = todavía sin elegir.
+                                value = if (draft.type == CompanyType.NONE) "" else serviceTypeLabel(draft.type.name),
+                                onValueChange = {},
+                                readOnly = true,
+                                singleLine = true,
+                                label = { Text("Categoría") },
+                                placeholder = { Text("Elige una categoría") },
+                                isError = draft.type == CompanyType.NONE,
+                                supportingText = if (draft.type == CompanyType.NONE) {
+                                    {
+                                        Text(
+                                            "Define cómo se reserva el servicio y qué módulo " +
+                                                "lo opera en tu panel."
+                                        )
+                                    }
+                                } else null,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                trailingIcon = {
+                                    IconButton(onClick = { expanded = true }) {
+                                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                                    }
+                                }
                             )
+                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                CompanyType.entries.filter { it != CompanyType.NONE }.forEach { t ->
+                                    DropdownMenuItem(
+                                        text = { Text(serviceTypeLabel(t.name)) },
+                                        onClick = {
+                                            viewModel.updateServiceDraft(draft.copy(type = t))
+                                            expanded = false
+                                        }
+                                    )
+                                }
+                            }
                         }
 
                         if (esPrivada) {
