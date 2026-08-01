@@ -24,8 +24,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mochilapp.mobile.data.BookingFirestore
 import com.mochilapp.mobile.data.ServiceFirestore
-import com.mochilapp.mobile.data.esPrivado
+import com.mochilapp.mobile.data.aforoConfigurado
+import com.mochilapp.mobile.data.etiquetaAforo
 import com.mochilapp.mobile.data.holdsSeats
+import com.mochilapp.mobile.data.vendeUnidadCompleta
 import com.mochilapp.mobile.ui.viewmodels.CompanyViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -70,13 +72,17 @@ fun BoatTourModuleScreen(
     }
 
     // Aforo real del servicio; 0 = sin configurar (se pide configurarlo en
-    // pantalla en vez de asumir 12 lugares en silencio)
-    val capacity = selectedService?.capacity ?: 0
+    // pantalla en vez de asumir 12 lugares en silencio). En privado es el
+    // tamaño máximo del grupo, no lugares a la venta.
+    val capacity = selectedService?.aforoConfigurado ?: 0
     var showCapacityDialog by remember { mutableStateOf(false) }
 
+    // holdsSeats: el hold de 30 min también aplica a los cupos colectivos. Antes
+    // solo se respetaba en la salida privada, así que el mapa de cubierta pintaba
+    // como apartados lugares que el flujo del viajero ya daba por libres.
     val dayBookings = remember(bookings, selectedServiceId, selectedDate) {
         bookings.filter {
-            it.serviceId == selectedServiceId && it.date == selectedDate && it.status != "CANCELLED"
+            it.serviceId == selectedServiceId && it.date == selectedDate && it.holdsSeats()
         }
     }
     val hasTimes = !selectedService?.departureTimes.isNullOrEmpty()
@@ -103,8 +109,8 @@ fun BoatTourModuleScreen(
 
     // Servicio privado: la unidad reservable es la salida completa, no el
     // asiento — el mapa de cubierta y los KPIs de cupos no aplican
-    val esPrivado = selectedService?.esPrivado == true
-    val reservaPrivada = if (esPrivado) activeBookings.firstOrNull { it.holdsSeats() } else null
+    val esPrivado = selectedService?.vendeUnidadCompleta == true
+    val reservaPrivada = if (esPrivado) activeBookings.firstOrNull() else null
 
     Scaffold(
         topBar = {
@@ -138,7 +144,7 @@ fun BoatTourModuleScreen(
                     Text("Sin servicios marítimos", fontWeight = FontWeight.Black, fontSize = 16.sp)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Este módulo requiere al menos un servicio registrado con la categoría Tour en Lancha (BOAT_TOUR).",
+                        "Este módulo requiere al menos un servicio registrado con la categoría Tour en Lancha.",
                         fontSize = 12.sp,
                         color = Color.Gray,
                         textAlign = TextAlign.Center
@@ -189,7 +195,7 @@ fun BoatTourModuleScreen(
                         // Próximas fechas con reservas de esta embarcación: un toque y saltas al día
                         val today = sdf.format(Date())
                         val upcomingDates = bookings
-                            .filter { it.serviceId == selectedServiceId && it.status != "CANCELLED" && it.date >= today }
+                            .filter { it.serviceId == selectedServiceId && it.holdsSeats() && it.date >= today }
                             .groupBy { it.date }
                             .toSortedMap()
                             .entries.take(14)
@@ -312,38 +318,12 @@ fun BoatTourModuleScreen(
             // Aforo sin configurar: pedirlo explícitamente en vez de inventar lugares
             if (capacity <= 0) {
                 item {
-                    Surface(
-                        color = Color(0xFFFDEBD0),
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, Color(0xFFF5CBA7)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.AirlineSeatReclineNormal, contentDescription = null, tint = Color(0xFFD68910))
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Configura el aforo de tu embarcación", fontWeight = FontWeight.Black, fontSize = 13.sp, color = Color(0xFF9C640C))
-                                    Text(
-                                        "Define cuántos lugares tiene para controlar cupos y evitar sobreventa.",
-                                        fontSize = 11.sp,
-                                        color = Color(0xFFB9770E)
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            Button(
-                                onClick = { showCapacityDialog = true },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD68910)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Definir lugares", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
+                    ModuleSetupNotice(
+                        title = "Configura el aforo de tu embarcación",
+                        message = "Define cuántos lugares tiene para controlar cupos y evitar sobreventa.",
+                        actionLabel = "Definir lugares",
+                        onAction = { showCapacityDialog = true }
+                    )
                 }
             }
 
@@ -446,54 +426,19 @@ fun BoatTourModuleScreen(
 
     // Diálogo para definir/ajustar los lugares de la embarcación
     if (showCapacityDialog && selectedService != null) {
-        var capacityInput by remember(selectedService.id) {
-            mutableStateOf(if (capacity > 0) capacity.toString() else "")
-        }
-        AlertDialog(
-            onDismissRequest = { showCapacityDialog = false },
-            title = { Text("Lugares de la embarcación", fontWeight = FontWeight.Black) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        "¿Cuántos pasajeros puede llevar \"${selectedService.name}\"?",
-                        fontSize = 13.sp
-                    )
-                    OutlinedTextField(
-                        value = capacityInput,
-                        onValueChange = { v -> if (v.all { it.isDigit() } && v.length <= 3) capacityInput = v },
-                        label = { Text("Número de lugares") },
-                        singleLine = true,
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (occupiedSlots > 0 && (capacityInput.toIntOrNull() ?: 0) in 1 until occupiedSlots) {
-                        Text(
-                            "Ojo: ya tienes $occupiedSlots lugar(es) reservados en la salida seleccionada.",
-                            fontSize = 11.sp,
-                            color = Color(0xFFC0392B)
-                        )
-                    }
-                }
+        CapacityDialog(
+            title = if (esPrivado) "Tamaño máximo del grupo" else "Lugares de la embarcación",
+            question = if (esPrivado) {
+                "¿Cuántas personas como máximo caben en \"${selectedService.name}\"?"
+            } else {
+                "¿Cuántos pasajeros puede llevar \"${selectedService.name}\"?"
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        capacityInput.toIntOrNull()?.let { newCapacity ->
-                            if (newCapacity > 0) {
-                                viewModel.updateServiceCapacity(selectedService.id, newCapacity)
-                            }
-                        }
-                        showCapacityDialog = false
-                    },
-                    enabled = (capacityInput.toIntOrNull() ?: 0) > 0
-                ) { Text("Guardar", fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCapacityDialog = false }) { Text("Cancelar") }
-            }
+            fieldLabel = selectedService.etiquetaAforo,
+            initial = capacity,
+            // En privado el tope no lo consume la reserva del día: no aplica el aviso
+            occupied = if (esPrivado) 0 else occupiedSlots,
+            onSave = { viewModel.updateServiceCapacity(selectedService.id, it) },
+            onDismiss = { showCapacityDialog = false }
         )
     }
 

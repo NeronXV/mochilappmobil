@@ -18,6 +18,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mochilapp.mobile.data.aforoConfigurado
+import com.mochilapp.mobile.data.etiquetaAforo
+import com.mochilapp.mobile.data.holdsSeats
+import com.mochilapp.mobile.data.vendeUnidadCompleta
 import com.mochilapp.mobile.ui.viewmodels.CompanyViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -49,15 +53,26 @@ fun TourAgencyModuleScreen(
     }
     val selectedService = agencyServices.find { it.id == selectedServiceId }
 
-    // Fallback del web: sin horarios configurados se asumen 3 salidas estándar
-    val departureTimes = selectedService?.departureTimes?.takeIf { it.isNotEmpty() }
-        ?: listOf("09:00", "13:00", "17:00")
-    val capacity = (selectedService?.capacity ?: 0).let { if (it <= 0) 12 else it }
+    // Modalidad: un tour privado se vende por salida completa, no por lugares
+    val esPrivado = selectedService?.vendeUnidadCompleta == true
+
+    // Sin fallbacks: antes se asumían 3 salidas 09/13/17 y aforo 12, así que el
+    // tablero mostraba una operación inventada y el viajero podía reservar
+    // contra cupos que la agencia nunca definió. Si falta el dato, se pide.
+    val departureTimes = selectedService?.departureTimes.orEmpty()
+    val capacity = selectedService?.aforoConfigurado ?: 0
+    val faltaConfigurar = departureTimes.isEmpty() || capacity <= 0
     val guideName = selectedService?.guideName?.ifEmpty { "Guía por asignar" } ?: "Guía por asignar"
 
+    var showTimesDialog by remember { mutableStateOf(false) }
+    var showCapacityDialog by remember { mutableStateOf(false) }
+
+    // holdsSeats: una PENDING sin pagar deja de bloquear a los 30 min, igual
+    // que en el flujo de reserva del viajero. Sin esto el tablero mostraba
+    // como apartados lugares que ya se habían liberado.
     val dayBookings = remember(bookings, selectedServiceId, selectedDate) {
         bookings.filter {
-            it.serviceId == selectedServiceId && it.date == selectedDate && it.status != "CANCELLED"
+            it.serviceId == selectedServiceId && it.date == selectedDate && it.holdsSeats()
         }
     }
     val departures = groupBookingsByDeparture(departureTimes, capacity, dayBookings)
@@ -66,6 +81,8 @@ fun TourAgencyModuleScreen(
     val almostFullCount = departures.count {
         it.status == DepartureStatus.ALMOST_FULL || it.status == DepartureStatus.FULL || it.status == DepartureStatus.OVERBOOKED
     }
+    // Privado: una salida está tomada en cuanto tiene una reserva viva
+    val salidasReservadas = departures.count { it.bookings.isNotEmpty() }
 
     Scaffold(
         topBar = {
@@ -99,7 +116,7 @@ fun TourAgencyModuleScreen(
                     Text("Sin tours registrados", fontWeight = FontWeight.Black, fontSize = 16.sp)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Este módulo requiere al menos un servicio registrado con la categoría Agencia de tours (TOUR_AGENCY).",
+                        "Este módulo requiere al menos un servicio registrado con la categoría Agencia de tours.",
                         fontSize = 12.sp,
                         color = Color.Gray,
                         textAlign = TextAlign.Center
@@ -167,7 +184,7 @@ fun TourAgencyModuleScreen(
                         // Próximas fechas con reservas
                         val today = sdf.format(Date())
                         val upcomingDates = bookings
-                            .filter { it.serviceId == selectedServiceId && it.status != "CANCELLED" && it.date >= today }
+                            .filter { it.serviceId == selectedServiceId && it.holdsSeats() && it.date >= today }
                             .groupBy { it.date }
                             .toSortedMap()
                             .entries.take(14)
@@ -192,12 +209,49 @@ fun TourAgencyModuleScreen(
                 }
             }
 
-            // KPIs del día
+            // Operación sin configurar: pedir el dato en vez de inventarlo
+            if (faltaConfigurar && selectedService != null) {
+                item {
+                    // En privado el tope es el tamaño del grupo, no un cupo por
+                    // salida: nombrarlo mal invita a capturar el número que no es
+                    val faltaAforo = if (esPrivado) "Falta el máximo de personas por grupo."
+                        else "Falta el cupo por salida."
+                    val queFalta = when {
+                        departureTimes.isEmpty() && capacity <= 0 ->
+                            "Faltan los horarios de salida. ${faltaAforo.replaceFirstChar { it.lowercase() }}"
+                        departureTimes.isEmpty() -> "Faltan los horarios de salida."
+                        else -> faltaAforo
+                    }
+                    ModuleSetupNotice(
+                        title = "Configura la operación de \"${selectedService.name}\"",
+                        message = "$queFalta Sin esos datos el tablero no puede " +
+                            if (esPrivado) "saber qué salidas siguen libres."
+                            else "repartir las reservas ni avisarte de un lleno.",
+                        actionLabel = when {
+                            departureTimes.isEmpty() -> "Definir horarios"
+                            esPrivado -> "Definir tamaño del grupo"
+                            else -> "Definir cupo"
+                        },
+                        onAction = {
+                            if (departureTimes.isEmpty()) showTimesDialog = true
+                            else showCapacityDialog = true
+                        }
+                    )
+                }
+            }
+
+            // KPIs del día. En privado no hay cupos sueltos que llenar: lo que
+            // importa es cuántas salidas quedan por vender.
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AgencyKpiCard(Modifier.weight(1f), "SALIDAS", departures.size.toString())
-                    AgencyKpiCard(Modifier.weight(1f), "CLIENTES", expectedClients.toString())
-                    AgencyKpiCard(Modifier.weight(1f), "POR LLENARSE", almostFullCount.toString())
+                    if (esPrivado) {
+                        AgencyKpiCard(Modifier.weight(1f), "RESERVADAS", salidasReservadas.toString())
+                        AgencyKpiCard(Modifier.weight(1f), "LIBRES", (departures.size - salidasReservadas).toString())
+                    } else {
+                        AgencyKpiCard(Modifier.weight(1f), "CLIENTES", expectedClients.toString())
+                        AgencyKpiCard(Modifier.weight(1f), "POR LLENARSE", almostFullCount.toString())
+                    }
                     AgencyKpiCard(Modifier.weight(1.3f), "INGRESOS", formatMxn(dayRevenue))
                 }
             }
@@ -230,13 +284,21 @@ fun TourAgencyModuleScreen(
                                     fontSize = 14.sp
                                 )
                             }
-                            DepartureStatusBadge(dep.status)
+                            // En privado el estado lo dice la tarjeta de abajo:
+                            // "Disponible/Casi lleno" habla de cupos que no existen
+                            if (!esPrivado) DepartureStatusBadge(dep.status)
                         }
 
-                        DepartureOccupancyBar(dep, capacity, "pasajeros")
-                        DepartureMetricsRow(dep, "lugares")
+                        if (esPrivado) {
+                            PrivateDepartureStatus(dep, unidadLabel = "salida")
+                        } else {
+                            DepartureOccupancyBar(dep, capacity, "pasajeros")
+                            DepartureMetricsRow(dep, "lugares")
+                        }
 
-                        if (dep.bookings.isNotEmpty()) {
+                        // El listado nominal solo aporta en colectivo: en privado
+                        // la tarjeta ya muestra al único grupo con su total
+                        if (!esPrivado && dep.bookings.isNotEmpty()) {
                             Column {
                                 Text(
                                     "CLIENTES REGISTRADOS (${dep.bookings.size})",
@@ -254,6 +316,31 @@ fun TourAgencyModuleScreen(
                 }
             }
         }
+    }
+
+    if (showTimesDialog && selectedService != null) {
+        DepartureTimesDialog(
+            initial = departureTimes,
+            onSave = { viewModel.updateServiceDepartureTimes(selectedService.id, it) },
+            onDismiss = { showTimesDialog = false }
+        )
+    }
+
+    if (showCapacityDialog && selectedService != null) {
+        CapacityDialog(
+            title = if (esPrivado) "Tamaño máximo del grupo" else "Cupo por salida",
+            question = if (esPrivado) {
+                "¿Cuántas personas como máximo puede llevar un grupo en \"${selectedService.name}\"?"
+            } else {
+                "¿Cuántas personas caben en cada salida de \"${selectedService.name}\"?"
+            },
+            fieldLabel = selectedService.etiquetaAforo,
+            initial = capacity,
+            // En privado el tope no lo consume la reserva del día: no aplica el aviso
+            occupied = if (esPrivado) 0 else expectedClients,
+            onSave = { viewModel.updateServiceCapacity(selectedService.id, it) },
+            onDismiss = { showCapacityDialog = false }
+        )
     }
 
     if (showDatePicker) {

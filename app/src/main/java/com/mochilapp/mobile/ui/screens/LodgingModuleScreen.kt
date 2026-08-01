@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mochilapp.mobile.data.BookingFirestore
 import com.mochilapp.mobile.data.RoomFirestore
+import com.mochilapp.mobile.data.holdsSeats
 import com.mochilapp.mobile.ui.viewmodels.CompanyViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -72,13 +73,17 @@ fun LodgingModuleScreen(
     val isHotel = selectedService?.type != "HOSTEL"
     val unitLabel = if (isHotel) "habs" else "camas"
 
-    // Igual que el LodgingModule.tsx del web: las habitaciones configuradas definen
-    // el total de unidades; sin configurar, fallback de 8 unidades estándar
-    val totalUnits = selectedService?.rooms?.size?.takeIf { it > 0 } ?: 8
+    // Las habitaciones/camas configuradas definen el total de unidades. Sin
+    // configurar ya no se asumen 8: el web lo hacía y aquí llevaba a mostrar
+    // una planta que no existe y una disponibilidad que nadie definió.
+    val totalUnits = selectedService?.rooms?.size ?: 0
+    val unitsKnown = totalUnits > 0
 
+    // holdsSeats: las PENDING sin pagar sueltan la unidad a los 30 min, igual
+    // que en el flujo del viajero; antes se veían ocupadas para siempre
     val activeBookings = remember(bookings, selectedServiceId, selectedDate) {
         bookings.filter {
-            it.serviceId == selectedServiceId && it.date == selectedDate && it.status != "CANCELLED"
+            it.serviceId == selectedServiceId && it.date == selectedDate && it.holdsSeats()
         }
     }
 
@@ -187,7 +192,7 @@ fun LodgingModuleScreen(
                         // Próximas fechas con reservas: un toque y saltas al día
                         val today = sdf.format(Date())
                         val upcomingDates = bookings
-                            .filter { it.serviceId == selectedServiceId && it.status != "CANCELLED" && it.date >= today }
+                            .filter { it.serviceId == selectedServiceId && it.holdsSeats() && it.date >= today }
                             .groupBy { it.date }
                             .toSortedMap()
                             .entries.take(14)
@@ -230,15 +235,32 @@ fun LodgingModuleScreen(
                 }
             }
 
+            // Inventario sin configurar: pedirlo en vez de suponer 8 unidades
+            if (!unitsKnown && selectedService != null) {
+                item {
+                    ModuleSetupNotice(
+                        title = "Configura las ${if (isHotel) "habitaciones" else "camas"} de \"${selectedService.name}\"",
+                        message = "Sin inventario no se puede saber cuántas unidades " +
+                            "quedan libres ni avisarte de una sobreventa. Se definen " +
+                            "en Editar servicio, en la sección de ${if (isHotel) "habitaciones" else "camas"}."
+                    )
+                }
+            }
+
             // KPIs de aforo del día
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LodgingKpiCard(Modifier.weight(1f), "TOTAL", totalUnits.toString(), MaterialTheme.colorScheme.onSurface)
+                    LodgingKpiCard(
+                        Modifier.weight(1f), "TOTAL",
+                        if (unitsKnown) totalUnits.toString() else "--",
+                        MaterialTheme.colorScheme.onSurface
+                    )
                     LodgingKpiCard(Modifier.weight(1f), "OCUPADAS", paidUnits.toString(), RoomOccupied)
                     LodgingKpiCard(Modifier.weight(1f), "RESERVADAS", pendingUnits.toString(), RoomPending)
                     LodgingKpiCard(
-                        Modifier.weight(1f), "LIBRES", availableUnits.toString(),
-                        if (availableUnits < 0) RoomOccupied else RoomAvailable
+                        Modifier.weight(1f), "LIBRES",
+                        if (unitsKnown) availableUnits.toString() else "--",
+                        if (unitsKnown && availableUnits < 0) RoomOccupied else RoomAvailable
                     )
                 }
             }
@@ -264,8 +286,9 @@ fun LodgingModuleScreen(
                 }
             }
 
-            // Alerta de sobreventa
-            if (availableUnits < 0) {
+            // Alerta de sobreventa (solo con inventario conocido: sin techo
+            // definido no hay forma de saber si se pasó)
+            if (unitsKnown && availableUnits < 0) {
                 item {
                     Surface(
                         color = Color(0xFFFADBD8),
@@ -289,14 +312,17 @@ fun LodgingModuleScreen(
                 }
             }
 
-            // Distribución de planta (grid de habitaciones/camas)
-            item {
-                RoomGridCard(
-                    rooms = selectedService?.rooms.orEmpty(),
-                    isHotel = isHotel,
-                    paidUnits = paidUnits,
-                    pendingUnits = pendingUnits
-                )
+            // Distribución de planta (grid de habitaciones/camas): solo con
+            // inventario real configurado
+            if (unitsKnown) {
+                item {
+                    RoomGridCard(
+                        rooms = selectedService?.rooms.orEmpty(),
+                        isHotel = isHotel,
+                        paidUnits = paidUnits,
+                        pendingUnits = pendingUnits
+                    )
+                }
             }
 
             // Manifiesto de huéspedes
@@ -392,27 +418,20 @@ private fun RoomGridCard(
     paidUnits: Int,
     pendingUnits: Int
 ) {
-    val baseRooms = if (rooms.isNotEmpty()) {
-        rooms.mapIndexed { index, room ->
-            RoomUi(
-                name = room.name.ifEmpty { if (isHotel) "Habitación ${index + 1}" else "Cama ${index + 1}" },
-                type = room.type.ifEmpty { if (isHotel) "Habitación" else "Cama" },
-                state = when (room.status.uppercase()) {
-                    "CLEANING" -> RoomState.CLEANING
-                    "MAINTENANCE" -> RoomState.MAINTENANCE
-                    else -> RoomState.AVAILABLE
-                },
-                beds = room.capacity
-            )
-        }
-    } else {
-        (1..8).map { i ->
-            RoomUi(
-                name = if (isHotel) "Hab 10$i" else "Cama $i",
-                type = if (isHotel) "Habitación Standard" else "Cama Litera",
-                state = RoomState.AVAILABLE
-            )
-        }
+    // Solo se dibuja el inventario real. La versión anterior inventaba ocho
+    // unidades ("Hab 101"…) cuando el servicio no tenía habitaciones, y esa
+    // planta ficticia se veía idéntica a una de verdad.
+    val baseRooms = rooms.mapIndexed { index, room ->
+        RoomUi(
+            name = room.name.ifEmpty { if (isHotel) "Habitación ${index + 1}" else "Cama ${index + 1}" },
+            type = room.type.ifEmpty { if (isHotel) "Habitación" else "Cama" },
+            state = when (room.status.uppercase()) {
+                "CLEANING" -> RoomState.CLEANING
+                "MAINTENANCE" -> RoomState.MAINTENANCE
+                else -> RoomState.AVAILABLE
+            },
+            beds = room.capacity
+        )
     }
 
     var paidRemaining = paidUnits

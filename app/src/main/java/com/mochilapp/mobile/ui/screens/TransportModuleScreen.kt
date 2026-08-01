@@ -20,6 +20,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mochilapp.mobile.data.aforoConfigurado
+import com.mochilapp.mobile.data.etiquetaAforo
+import com.mochilapp.mobile.data.holdsSeats
+import com.mochilapp.mobile.data.vendeUnidadCompleta
 import com.mochilapp.mobile.ui.viewmodels.CompanyViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -54,24 +58,36 @@ fun TransportModuleScreen(
     }
     val selectedService = transportServices.find { it.id == selectedServiceId }
 
-    // Fallbacks del web: 4 corridas estándar y unidad de 14 asientos
-    val departureTimes = selectedService?.departureTimes?.takeIf { it.isNotEmpty() }
-        ?: listOf("08:00", "12:00", "16:00", "20:00")
-    val capacity = (selectedService?.capacity ?: 0).let { if (it <= 0) 14 else it }
+    // Modalidad: un traslado privado se vende por unidad completa (la van entera
+    // para un grupo), no por asientos sueltos
+    val esPrivado = selectedService?.vendeUnidadCompleta == true
+
+    // Sin fallbacks: antes se asumían 4 corridas y una unidad de 14 asientos,
+    // así que el tablero dibujaba una operación que la empresa nunca definió y
+    // el viajero podía reservar asientos inexistentes. Si falta el dato, se pide.
+    val departureTimes = selectedService?.departureTimes.orEmpty()
+    val capacity = selectedService?.aforoConfigurado ?: 0
+    val faltaConfigurar = departureTimes.isEmpty() || capacity <= 0
+    var showTimesDialog by remember { mutableStateOf(false) }
+    var showCapacityDialog by remember { mutableStateOf(false) }
     val vehicleName = selectedService?.vehicleName?.ifEmpty { "Unidad por asignar" } ?: "Unidad por asignar"
     val driverName = selectedService?.driverName?.ifEmpty { "Chofer por asignar" } ?: "Chofer por asignar"
     val routeName = selectedService?.routeName?.ifEmpty { selectedService.name } ?: ""
     val origin = selectedService?.origin.orEmpty()
     val destination = selectedService?.destination.orEmpty()
 
+    // holdsSeats: las PENDING sin pagar liberan su lugar a los 30 min, igual
+    // que en el flujo del viajero; antes seguían apareciendo como apartadas
     val dayBookings = remember(bookings, selectedServiceId, selectedDate) {
         bookings.filter {
-            it.serviceId == selectedServiceId && it.date == selectedDate && it.status != "CANCELLED"
+            it.serviceId == selectedServiceId && it.date == selectedDate && it.holdsSeats()
         }
     }
     val departures = groupBookingsByDeparture(departureTimes, capacity, dayBookings)
     val expectedPassengers = dayBookings.sumOf { it.slots }
     val dayRevenue = dayBookings.sumOf { it.totalPrice }
+    // Privado: una corrida está tomada en cuanto tiene una reserva viva
+    val corridasReservadas = departures.count { it.bookings.isNotEmpty() }
 
     Scaffold(
         topBar = {
@@ -105,7 +121,7 @@ fun TransportModuleScreen(
                     Text("Sin rutas registradas", fontWeight = FontWeight.Black, fontSize = 16.sp)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Este módulo requiere al menos un servicio registrado con la categoría Transporte (TRANSPORT).",
+                        "Este módulo requiere al menos un servicio registrado con la categoría Transporte.",
                         fontSize = 12.sp,
                         color = Color.Gray,
                         textAlign = TextAlign.Center
@@ -186,7 +202,7 @@ fun TransportModuleScreen(
                         // Próximas fechas con reservas
                         val today = sdf.format(Date())
                         val upcomingDates = bookings
-                            .filter { it.serviceId == selectedServiceId && it.status != "CANCELLED" && it.date >= today }
+                            .filter { it.serviceId == selectedServiceId && it.holdsSeats() && it.date >= today }
                             .groupBy { it.date }
                             .toSortedMap()
                             .entries.take(14)
@@ -211,11 +227,48 @@ fun TransportModuleScreen(
                 }
             }
 
-            // KPIs del día
+            // Operación sin configurar: pedir el dato en vez de inventarlo
+            if (faltaConfigurar && selectedService != null) {
+                item {
+                    // En privado el tope es el tamaño del grupo que cabe en la
+                    // unidad, no un mapa de asientos que se vendan por separado
+                    val faltaAforo = if (esPrivado) "Falta el máximo de personas por grupo."
+                        else "Faltan los asientos de la unidad."
+                    val queFalta = when {
+                        departureTimes.isEmpty() && capacity <= 0 ->
+                            "Faltan los horarios de las corridas. ${faltaAforo.replaceFirstChar { it.lowercase() }}"
+                        departureTimes.isEmpty() -> "Faltan los horarios de las corridas."
+                        else -> faltaAforo
+                    }
+                    ModuleSetupNotice(
+                        title = "Configura la operación de \"${routeName.ifEmpty { selectedService.name }}\"",
+                        message = "$queFalta Sin esos datos no se puede " +
+                            if (esPrivado) "saber qué corridas siguen libres."
+                            else "repartir a los pasajeros por corrida ni dibujar la cabina.",
+                        actionLabel = when {
+                            departureTimes.isEmpty() -> "Definir horarios"
+                            esPrivado -> "Definir tamaño del grupo"
+                            else -> "Definir asientos"
+                        },
+                        onAction = {
+                            if (departureTimes.isEmpty()) showTimesDialog = true
+                            else showCapacityDialog = true
+                        }
+                    )
+                }
+            }
+
+            // KPIs del día. En privado no se cuentan pasajeros sueltos: lo que
+            // importa es cuántas corridas quedan por vender.
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TransportKpiCard(Modifier.weight(1f), "CORRIDAS", departures.size.toString())
-                    TransportKpiCard(Modifier.weight(1f), "PASAJEROS", expectedPassengers.toString())
+                    if (esPrivado) {
+                        TransportKpiCard(Modifier.weight(1f), "RESERVADAS", corridasReservadas.toString())
+                        TransportKpiCard(Modifier.weight(1f), "LIBRES", (departures.size - corridasReservadas).toString())
+                    } else {
+                        TransportKpiCard(Modifier.weight(1f), "PASAJEROS", expectedPassengers.toString())
+                    }
                     TransportKpiCard(Modifier.weight(1.3f), "INGRESOS", formatMxn(dayRevenue))
                 }
             }
@@ -249,35 +302,46 @@ fun TransportModuleScreen(
                                     fontSize = 14.sp
                                 )
                             }
-                            DepartureStatusBadge(dep.status)
+                            // En privado el estado lo dice la tarjeta de abajo:
+                            // "Casi lleno" habla de asientos que no se venden sueltos
+                            if (!esPrivado) DepartureStatusBadge(dep.status)
                         }
 
-                        DepartureOccupancyBar(dep, capacity, "asientos")
-                        DepartureMetricsRow(dep, "asientos")
-
-                        // Mapa de asientos desplegable
-                        TextButton(onClick = { showSeatMap = !showSeatMap }) {
-                            Icon(
-                                if (showSeatMap) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                if (showSeatMap) "Ocultar distribución de la unidad" else "Ver distribución de asientos",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Black
-                            )
-                        }
-                        if (showSeatMap) {
-                            VehicleSeatMapNative(
-                                capacity = capacity,
-                                paidSlots = dep.paidSlots,
-                                pendingSlots = dep.pendingSlots
-                            )
+                        if (esPrivado) {
+                            PrivateDepartureStatus(dep, unidadLabel = "unidad")
+                        } else {
+                            DepartureOccupancyBar(dep, capacity, "asientos")
+                            DepartureMetricsRow(dep, "asientos")
                         }
 
-                        if (dep.bookings.isNotEmpty()) {
+                        // Mapa de asientos desplegable. En privado no aplica: el
+                        // grupo se lleva la unidad completa, no asientos numerados
+                        if (!esPrivado && capacity > 0) {
+                            TextButton(onClick = { showSeatMap = !showSeatMap }) {
+                                Icon(
+                                    if (showSeatMap) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    if (showSeatMap) "Ocultar distribución de la unidad" else "Ver distribución de asientos",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black
+                                )
+                            }
+                            if (showSeatMap) {
+                                VehicleSeatMapNative(
+                                    capacity = capacity,
+                                    paidSlots = dep.paidSlots,
+                                    pendingSlots = dep.pendingSlots
+                                )
+                            }
+                        }
+
+                        // El manifiesto nominal solo aporta en colectivo: en privado
+                        // la tarjeta ya muestra al único grupo con su total
+                        if (!esPrivado && dep.bookings.isNotEmpty()) {
                             Column {
                                 Text(
                                     "MANIFIESTO DE PASAJEROS (${dep.bookings.size})",
@@ -295,6 +359,32 @@ fun TransportModuleScreen(
                 }
             }
         }
+    }
+
+    if (showTimesDialog && selectedService != null) {
+        DepartureTimesDialog(
+            initial = departureTimes,
+            onSave = { viewModel.updateServiceDepartureTimes(selectedService.id, it) },
+            onDismiss = { showTimesDialog = false }
+        )
+    }
+
+    if (showCapacityDialog && selectedService != null) {
+        val unidad = routeName.ifEmpty { selectedService.name }
+        CapacityDialog(
+            title = if (esPrivado) "Tamaño máximo del grupo" else "Asientos de la unidad",
+            question = if (esPrivado) {
+                "¿Cuántas personas como máximo caben en la unidad de \"$unidad\"?"
+            } else {
+                "¿Cuántos asientos tiene la unidad de \"$unidad\"?"
+            },
+            fieldLabel = selectedService.etiquetaAforo,
+            initial = capacity,
+            // En privado el tope no lo consume la reserva del día: no aplica el aviso
+            occupied = if (esPrivado) 0 else expectedPassengers,
+            onSave = { viewModel.updateServiceCapacity(selectedService.id, it) },
+            onDismiss = { showCapacityDialog = false }
+        )
     }
 
     if (showDatePicker) {

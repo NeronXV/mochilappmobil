@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mochilapp.mobile.data.BookingFirestore
+import com.mochilapp.mobile.data.holdsSeats
 import com.mochilapp.mobile.ui.viewmodels.CompanyViewModel
 import java.util.Calendar
 
@@ -71,9 +72,11 @@ fun PropertyRentalModuleScreen(
     }
 
     val monthPrefix = "%04d-%02d".format(selectedYear, selectedMonth + 1)
+    // holdsSeats: una PENDING sin pagar suelta la noche a los 30 min, igual que
+    // en el flujo del viajero; antes el calendario la seguía pintando ocupada
     val activeMonthBookings = remember(bookings, selectedServiceId, monthPrefix) {
         bookings.filter {
-            it.serviceId == selectedServiceId && it.status != "CANCELLED" && it.date.startsWith(monthPrefix)
+            it.serviceId == selectedServiceId && it.holdsSeats() && it.date.startsWith(monthPrefix)
         }.sortedBy { it.date }
     }
 
@@ -134,7 +137,7 @@ fun PropertyRentalModuleScreen(
                     Text("Sin propiedades registradas", fontWeight = FontWeight.Black, fontSize = 16.sp)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Este módulo requiere al menos un servicio registrado con la categoría Renta vacacional (PROPERTY_RENTAL).",
+                        "Este módulo requiere al menos un servicio registrado con la categoría Renta vacacional.",
                         fontSize = 12.sp,
                         color = Color.Gray,
                         textAlign = TextAlign.Center

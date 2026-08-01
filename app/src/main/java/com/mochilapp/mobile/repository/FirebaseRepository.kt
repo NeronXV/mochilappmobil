@@ -316,6 +316,18 @@ class FirebaseRepository {
         }
     }
 
+    // Horarios de salida desde los módulos de salidas/rutas: sin ellos no hay
+    // forma de repartir las reservas por corrida
+    suspend fun updateServiceDepartureTimes(id: String, times: List<String>) {
+        try {
+            firestore.collection("services").document(id)
+                .update("departureTimes", times).await()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error updating service departure times", e)
+            throw e
+        }
+    }
+
     suspend fun updateServiceVisibility(id: String, isVisible: Boolean) {
         try {
             firestore.collection("services").document(id).update("isVisible", isVisible).await()

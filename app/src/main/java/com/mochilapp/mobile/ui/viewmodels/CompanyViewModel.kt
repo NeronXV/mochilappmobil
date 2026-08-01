@@ -216,6 +216,17 @@ class CompanyViewModel(
         }
     }
 
+    // Horarios de salida, editables desde los módulos de salidas y rutas
+    fun updateServiceDepartureTimes(id: String, times: List<String>) {
+        viewModelScope.launch {
+            try {
+                repository.updateServiceDepartureTimes(id, times)
+            } catch (_: Exception) {
+                // El listener de myServices refleja el estado real si falla
+            }
+        }
+    }
+
     fun setServiceVisibility(id: String, isVisible: Boolean) {
         viewModelScope.launch {
             repository.updateServiceVisibility(id, isVisible)

@@ -35,7 +35,10 @@ data class DepartureGroup(
     val occupiedSlots: Int,
     val availableSlots: Int,
     val revenue: Double,
-    val status: DepartureStatus
+    val status: DepartureStatus,
+    // false cuando el servicio no tiene aforo definido: sin techo conocido no
+    // se puede decir cuántos lugares quedan ni declarar sobrecupo
+    val capacityKnown: Boolean = true
 )
 
 // El web solo conoce PAID; en la app CHECKED_IN/COMPLETED también ocupan lugar
@@ -51,9 +54,13 @@ fun groupBookingsByDeparture(
         val paid = bookings.filter { isPaidTier(it.status) }.sumOf { it.slots }
         val pending = bookings.filter { it.status == "PENDING" }.sumOf { it.slots }
         val occupied = paid + pending
+        val capacityKnown = capacity > 0
         val available = capacity - occupied
         val status = when {
             occupied == 0 -> DepartureStatus.EMPTY
+            // Sin aforo definido no hay techo contra el cual comparar: se
+            // reporta "disponible" en vez de inventar un sobrecupo
+            !capacityKnown -> DepartureStatus.OPEN
             available < 0 -> DepartureStatus.OVERBOOKED
             available == 0 -> DepartureStatus.FULL
             available <= 3 -> DepartureStatus.ALMOST_FULL
@@ -68,7 +75,8 @@ fun groupBookingsByDeparture(
             occupiedSlots = occupied,
             availableSlots = available,
             revenue = bookings.sumOf { it.totalPrice },
-            status = status
+            status = status,
+            capacityKnown = capacityKnown
         )
     }
 
@@ -103,10 +111,15 @@ fun DepartureOccupancyBar(group: DepartureGroup, capacity: Int, seatLabel: Strin
         ) {
             Text("Aforo de la salida", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
             Text(
-                "${group.occupiedSlots} / $capacity $seatLabel",
+                if (group.capacityKnown) "${group.occupiedSlots} / $capacity $seatLabel"
+                else "${group.occupiedSlots} $seatLabel · aforo sin definir",
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Black,
-                color = if (group.availableSlots < 0) DepartureStatus.OVERBOOKED.fg else Color.DarkGray
+                color = if (group.capacityKnown && group.availableSlots < 0) {
+                    DepartureStatus.OVERBOOKED.fg
+                } else {
+                    Color.DarkGray
+                }
             )
         }
         Spacer(Modifier.height(6.dp))
@@ -124,6 +137,60 @@ fun DepartureOccupancyBar(group: DepartureGroup, capacity: Int, seatLabel: Strin
     }
 }
 
+/**
+ * Estado de una salida que se vende completa (modalidad privada): libre u
+ * ocupada por un solo grupo. Sustituye a la barra de aforo y al mapa de
+ * asientos, que no significan nada cuando no se venden lugares sueltos.
+ *
+ * Es el mismo trato que el módulo de embarcaciones ya le daba a sus salidas
+ * privadas; aquí vive compartido para tours y transporte.
+ */
+@Composable
+fun PrivateDepartureStatus(group: DepartureGroup, unidadLabel: String) {
+    // En privado solo un grupo puede retener la salida; si hubiera más de una
+    // reserva viva, la primera es la que ganó el desempate del servidor.
+    val reserva = group.bookings.firstOrNull()
+    val ocupada = reserva != null
+
+    Surface(
+        color = if (ocupada) Color(0xFFFDE8EC) else Color(0xFFD4EFDF),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                if (ocupada) "RESERVADA ($unidadLabel completa)" else "LIBRE",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 1.sp,
+                color = if (ocupada) Color(0xFFBE123C) else Color(0xFF1D8348)
+            )
+            if (reserva != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    reserva.travelerName.ifEmpty { reserva.travelerEmail },
+                    fontWeight = FontWeight.Black,
+                    fontSize = 15.sp
+                )
+                Text(
+                    "${maxOf(reserva.personas, reserva.slots)} persona(s) · " +
+                        "${formatMxn(reserva.totalPrice)} · " +
+                        if (isPaidTier(reserva.status)) "PAGADA" else "APARTADA (pendiente de pago)",
+                    fontSize = 12.sp,
+                    color = Color(0xFF6B2737)
+                )
+            } else {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Nadie ha reservado esta salida. Un solo grupo la toma completa.",
+                    fontSize = 12.sp,
+                    color = Color(0xFF1D8348)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun DepartureMetricsRow(group: DepartureGroup, seatLabel: String) {
     Surface(
@@ -132,8 +199,15 @@ fun DepartureMetricsRow(group: DepartureGroup, seatLabel: String) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(modifier = Modifier.padding(12.dp)) {
-            DepartureMetric(Modifier.weight(1f), "LIBRES", "${group.availableSlots}",
-                if (group.availableSlots < 0) DepartureStatus.OVERBOOKED.fg else Color.Unspecified)
+            DepartureMetric(
+                Modifier.weight(1f), "LIBRES",
+                if (group.capacityKnown) "${group.availableSlots}" else "--",
+                if (group.capacityKnown && group.availableSlots < 0) {
+                    DepartureStatus.OVERBOOKED.fg
+                } else {
+                    Color.Unspecified
+                }
+            )
             DepartureMetric(Modifier.weight(1f), "PAGADOS", "${group.paidSlots}")
             DepartureMetric(Modifier.weight(1f), "PENDIENTES", "${group.pendingSlots}")
             DepartureMetric(Modifier.weight(1.4f), "INGRESOS", formatMxn(group.revenue), Color(0xFF047857))
